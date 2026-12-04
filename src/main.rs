@@ -149,26 +149,6 @@ async fn dispatch(cli: &Cli) -> Result<()> {
             );
         }
 
-        Some(Commands::Doctor) => {
-            let config = RobinConfig::load(&config_path)
-                .with_context(|| "No .robin.json found. Run 'robin init' first")?;
-            let (success, found, missing, duration) = check_environment(&config)?;
-
-            if cli.notify {
-                let message = if success {
-                    format!("All {} tools found ({:.1}s)", found, duration.as_secs_f32())
-                } else {
-                    format!(
-                        "{} tools found, {} missing ({:.1}s)",
-                        found,
-                        missing,
-                        duration.as_secs_f32()
-                    )
-                };
-                send_notification("Robin Doctor", &message, success)?;
-            }
-        }
-
         Some(Commands::DoctorUpdate) => {
             let config = RobinConfig::load(&config_path)
                 .with_context(|| "No .robin.json found. Run 'robin init' first")?;
@@ -192,24 +172,29 @@ async fn dispatch(cli: &Cli) -> Result<()> {
 
         Some(Commands::UpdateCheck) => {}
 
-        Some(Commands::Run(args)) => {
+        Some(Commands::Doctor { args }) | Some(Commands::Run(args)) => {
+            let doctor = matches!(cli.command, Some(Commands::Doctor { .. }));
             let make_mode = cli.make || args.iter().any(|a| a == "--make");
-            let scripts = if make_mode {
-                load_makefile_scripts(&makefile_path)?
+            let load_config = || {
+                RobinConfig::load(&config_path)
+                    .with_context(|| "No .robin.json found. Run 'robin init' first")
+            };
+            let config = (!make_mode).then(load_config).transpose()?;
+            let make_scripts;
+            let scripts = if let Some(config) = &config {
+                &config.scripts
             } else {
-                let config = RobinConfig::load(&config_path)
-                    .with_context(|| "No .robin.json found. Run 'robin init' first")?;
-                // Load a `.env` sitting next to the config so tasks and variable
-                // substitution can use it.
-                load_env_file(&config_path);
-                config.scripts
+                make_scripts = load_makefile_scripts(&makefile_path)?;
+                &make_scripts
             };
 
-            let (script_name, var_args) = split_command_and_args(args);
+            let (script_name, var_args) = if doctor {
+                ("doctor".to_string(), args.clone())
+            } else {
+                split_command_and_args(args)
+            };
 
-            // Robin's own flags are also accepted after the task name (e.g.
-            // `robin build --dry-run`), since the external subcommand captures
-            // everything trailing the command into these args.
+            // Robin flags also work after a task name, alongside task arguments.
             let dry_run = cli.dry_run || var_args.iter().any(|a| a == "--dry-run");
             let notify = cli.notify || var_args.iter().any(|a| a == "--notify");
             let cwd = var_args
@@ -224,10 +209,13 @@ async fn dispatch(cli: &Cli) -> Result<()> {
                 .collect();
 
             if let Some(entry) = scripts.get(&script_name) {
+                if !make_mode {
+                    load_env_file(&config_path);
+                }
                 let script = script_command(entry).ok_or_else(|| {
                     anyhow!("Command '{}' has an invalid script definition", script_name)
                 })?;
-                let resolved = resolve_task_command(script, &scripts)?;
+                let resolved = resolve_task_command(script, scripts)?;
                 let script_with_vars = replace_variables(&resolved, &var_args)?;
 
                 if dry_run {
@@ -245,6 +233,12 @@ async fn dispatch(cli: &Cli) -> Result<()> {
                 } else {
                     run_script_in(&script_with_vars, notify, cwd.as_deref())?;
                 }
+            } else if doctor {
+                let config = match config {
+                    Some(config) => config,
+                    None => load_config()?,
+                };
+                run_builtin_doctor(&config, notify)?;
             } else {
                 println!("{} {}", "Unknown command:".red(), script_name);
             }
@@ -267,5 +261,23 @@ async fn dispatch(cli: &Cli) -> Result<()> {
         }
     }
 
+    Ok(())
+}
+
+fn run_builtin_doctor(config: &RobinConfig, notify: bool) -> Result<()> {
+    let (success, found, missing, duration) = check_environment(config)?;
+    if notify {
+        let message = if success {
+            format!("All {} tools found ({:.1}s)", found, duration.as_secs_f32())
+        } else {
+            format!(
+                "{} tools found, {} missing ({:.1}s)",
+                found,
+                missing,
+                duration.as_secs_f32()
+            )
+        };
+        send_notification("Robin Doctor", &message, success)?;
+    }
     Ok(())
 }

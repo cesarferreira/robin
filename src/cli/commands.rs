@@ -67,8 +67,12 @@ pub enum Commands {
     /// field ready to be filled in (existing string/array tasks keep working)
     Migrate,
 
-    /// Check development environment setup
-    Doctor,
+    /// Run the project doctor task or check the detected development tools
+    Doctor {
+        /// Arguments for the project doctor task
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
 
     /// Update development tools to their latest versions
     DoctorUpdate,
