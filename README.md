@@ -527,7 +527,13 @@ The `doctor` command helps verify your development environment is properly set u
 robin doctor
 ```
 
-This will check:
+If `.robin.json` defines a `doctor` task, Robin runs it like any other project
+task. For example, set `"doctor": "make doctor"` in `scripts` to share your
+Makefile's checks. `robin --make doctor` selects the Makefile target directly.
+
+When there is no project doctor task, Robin checks the tools it detects in the
+project configuration:
+
 - 📦 Required Tools
   - Cargo and Rust
   - Ruby and Fastlane

@@ -29,6 +29,8 @@ description: Use when a project contains a .robin.json (or .base_robin.json / .a
 
 Robin searches the current directory and walks **up** to find `.robin.json`, so tasks run from anywhere inside the project. `--dry-run`, `--cwd`, `--notify`, and `--make` work before or after the task name.
 
+A configured `doctor` task takes precedence over Robin's built-in checklist. For example, set `"doctor": "make doctor"` in `scripts` to share project checks. `robin --make doctor` selects the Makefile target.
+
 ## Makefile mode (`--make`)
 
 When a project has a `Makefile` (or `makefile` / `GNUmakefile`) but no `.robin.json` — or you simply prefer Make targets — use `--make` to treat Makefile targets as robin tasks:

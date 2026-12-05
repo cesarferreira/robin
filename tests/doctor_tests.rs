@@ -51,3 +51,68 @@ fn update_tools_is_a_noop_without_updatable_tools() {
     assert!(success);
     assert!(updated.is_empty(), "no updatable tools => nothing updated");
 }
+
+fn run_doctor(dir: &std::path::Path, args: &[&str]) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_robin"))
+        .args(args)
+        .env("ROBIN_NO_UPDATE_CHECK", "1")
+        .current_dir(dir)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn doctor_runs_the_configured_task_and_uses_normal_task_flags() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join(".robin.json"),
+        r#"{"scripts":{"doctor":"echo project-readiness-{{profile=default}}"}}"#,
+    )
+    .unwrap();
+
+    let result = run_doctor(dir.path(), &["doctor"]);
+    assert!(result.status.success(), "{:?}", result);
+    assert!(String::from_utf8_lossy(&result.stdout).contains("project-readiness-default"));
+
+    let result = run_doctor(dir.path(), &["doctor", "--dry-run", "--profile=mock"]);
+    assert!(result.status.success(), "{:?}", result);
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    assert!(stdout.contains("Would run 'doctor'"));
+    assert!(stdout.contains("echo project-readiness-mock"));
+}
+
+#[test]
+fn doctor_keeps_the_builtin_checks_without_a_project_task() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join(".robin.json"),
+        r#"{"scripts":{"hello":"echo hello"}}"#,
+    )
+    .unwrap();
+
+    let result = run_doctor(dir.path(), &["doctor"]);
+    assert!(result.status.success(), "{:?}", result);
+    assert!(String::from_utf8_lossy(&result.stdout).contains("Checking development environment"));
+}
+
+#[test]
+fn make_mode_selects_the_makefile_doctor_instead_of_the_project_task() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join(".robin.json"),
+        r#"{"scripts":{"doctor":"echo config-doctor"}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("Makefile"),
+        "doctor:\n\t@echo make-doctor\n",
+    )
+    .unwrap();
+
+    let result = run_doctor(dir.path(), &["--make", "--dry-run", "doctor"]);
+    assert!(result.status.success(), "{:?}", result);
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    assert!(stdout.contains("make -C"));
+    assert!(stdout.trim_end().ends_with("doctor"));
+    assert!(!stdout.contains("config-doctor"));
+}
