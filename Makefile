@@ -1,4 +1,4 @@
-.PHONY: all build build-release install install-release clean test check fmt lint run demo release
+.PHONY: all build build-release install clean test check fmt lint run demo release
 
 LEVEL ?= minor
 
@@ -13,12 +13,8 @@ build:
 build-release:
 	cargo build --release
 
-# Install debug binary to ~/.cargo/bin
-install:
-	CARGO_INCREMENTAL=0 cargo install --path . --locked --bins --debug --force
-
 # Install release binary to ~/.cargo/bin
-install-release:
+install:
 	CARGO_INCREMENTAL=0 cargo install --path . --locked --bins --force
 
 # Clean build artifacts
